@@ -51,7 +51,8 @@ t("a constructor is never 'not classified' (its feed says so when one of its car
     { type: "Qualifying", key: 11400, live: 2, start: "2026-10-31T21:00:00Z", end: "2026-10-31T22:00:00Z" },
     { type: "Race", key: 11404, live: 2, start: "2026-11-01T20:00:00Z", end: "2026-11-01T22:00:00Z" }] }];
   const assets = { 1: { id: "1", type: "D", short: "NOR" }, 2: { id: "2", type: "C" } };
-  const prevPts = { 1: { Q: { p: 5, pos: 6, st: 4 } }, 2: { Q: { p: 9, pos: null, st: 4 } } };
+  const prevPts = { 1: { Q: { p: 5, pos: 6, st: 4 }, R: { p: 13, pos: 5, st: 4 } }, 2: { Q: { p: 9, pos: null, st: 4 }, R: { p: 20, pos: null, st: 4 } } };
+  const qOnly = { 1: { Q: { p: 5, pos: 6, st: 4 } }, 2: { Q: { p: 9, pos: null, st: 4 } } };
   const live = { weekend: { round: 19, final: false, pts: prevPts, sessions: [] } };
   const run = (get, lv) => buildWeekend({ get, BASE: "x", schedule, N: 19, assets, live: lv, now });
 
@@ -67,5 +68,20 @@ t("a constructor is never 'not classified' (its feed says so when one of its car
 
   const settled = await run(async () => { calls = 99; throw new Error("should not be called"); }, { weekend: Object.assign({}, live.weekend, { final: true, ptsFinal: true }) });
   assert.strictEqual(settled.ptsFinal, true); n++; console.log("ok - final points are not read again");
+
+  // Qatar 2026: F1's league board had the round from qualifying on, and the
+  // per-player feed had only qualifying when the round was first read as final
+  const qFeed = async () => ({ Value: { MatchWiseStats: [{ GamedayId: 19, RaceDayWise: [feed.Value.MatchWiseStats[0].RaceDayWise[0]] }] } });
+  const satNight = await buildWeekend({ get: qFeed, BASE: "x", schedule, N: 19, assets, live: { weekend: { round: 19, pts: qOnly, sessions: [] } }, now: Date.parse("2026-10-31T23:30:00Z") });
+  assert.strictEqual(satNight.final, false); n++; console.log("ok - on the league board after qualifying, but the race still to come: not final");
+  const noRace = await run(qFeed, { weekend: { round: 19, pts: qOnly, sessions: [] } });
+  assert.strictEqual(noRace.final, true); assert.strictEqual(noRace.ptsFinal, false);
+  n++; console.log("ok - race over but its points not in the feed yet: not kept as final, read again");
+  let read = 0;
+  const stale = await run(async () => { read++; return { Value: { MatchWiseStats: [] } }; }, { weekend: { round: 19, final: true, ptsFinal: true, pts: qOnly, sessions: [] } });
+  assert.ok(read > 0 && stale.ptsFinal === false); n++; console.log("ok - a round wrongly kept as final without its race is read again");
+  const fixed = await run(async () => feed, { weekend: { round: 19, final: true, ptsFinal: true, pts: qOnly, sessions: [] } });
+  assert.strictEqual(fixed.pts[1].R.p, 13); assert.strictEqual(fixed.ptsFinal, true);
+  n++; console.log("ok - once the race is in the feed, its points arrive and the round is final");
   console.log(n + " tests passed");
 })().catch((e) => { console.error(e); process.exit(1); });

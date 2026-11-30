@@ -707,7 +707,7 @@
     var sessions = wk && wk.sessions && wk.sessions.length ? wk.sessions : (s.sessions || []).filter(function (x) { return GP_CODE[x.type]; }).map(function (x) {
       return { code: GP_CODE[x.type], name: GP_NAME[GP_CODE[x.type]], start: x.start, end: x.end, live: x.live, scored: true, pos: {} };
     });
-    return { W: W, s: s, wk: wk, sessions: sessions, pts: (wk && wk.pts) || {}, final: W <= S.model.N };
+    return { W: W, s: s, wk: wk, sessions: sessions, pts: (wk && wk.pts) || {}, final: W <= S.model.N && (!wk || wk.final !== false) };
   }
   // upcoming / live / done, from F1 Fantasy's live flag where it has one, else the clock
   function gpState(x) {

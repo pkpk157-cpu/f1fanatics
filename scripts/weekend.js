@@ -145,9 +145,19 @@ async function buildWeekend({ get, BASE, schedule, N, assets, live, now = Date.n
   // points per scored session, from F1 Fantasy (polite window; final once the round is scored)
   const scored = sessions.filter((x) => x.scored && x.start);
   const firstScored = scored.length ? Math.min(...scored.map((x) => Date.parse(x.start))) : Infinity;
-  const final = W <= N;
+  // F1's league board has a round from its first scored session on (after
+  // qualifying, on a normal weekend), so being on the board does not make the
+  // round final: every scored session must also be over, by an hour
+  const lastScored = scored.length ? Math.max(...scored.map((x) => Date.parse(x.end) || Date.parse(x.start))) : Infinity;
+  const final = W <= N && now >= lastScored + 60 * MIN;
+  // and the per-player feed must hold every one of those sessions before its
+  // numbers are kept as final and no longer read
+  const complete = (p) => {
+    const vals = Object.values(p || {}), need = Math.max(1, Math.floor(Object.keys(assets).length / 2));
+    return scored.every((x) => vals.filter((v) => v && v[x.code]).length >= need);
+  };
   let pts = prev ? prev.pts || {} : {};
-  let ptsFinal = !!(prev && prev.ptsFinal && final);
+  let ptsFinal = !!(prev && prev.ptsFinal && final && complete(pts));
   if (!ptsFinal && now >= firstScored - 30 * MIN) {
     const fresh = Object.assign({}, pts), ids = Object.keys(assets);
     let ok = 0, failsInRow = 0;
@@ -165,7 +175,7 @@ async function buildWeekend({ get, BASE, schedule, N, assets, live, now = Date.n
     if (ok) pts = fresh;
     if (ok < ids.length) log("F1 Fantasy per-player feed: " + ok + " of " + ids.length + " read; kept the rest");
     // the round is scored and every file was read: these are the final numbers, no need to read them again
-    ptsFinal = final && ok === ids.length;
+    ptsFinal = final && ok === ids.length && complete(pts);
   }
 
   return { round: W, name: s.name || "Round " + W, short: s.short, sprint: !!s.sprint, meetingKey: meetingKey || null, final, ptsFinal, sessions, pts };
