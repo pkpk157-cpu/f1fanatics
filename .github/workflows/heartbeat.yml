@@ -114,8 +114,11 @@ jobs:
         run: |
           set -u
           sleep 90
-          LAST=$(gh api "repos/$REPO/actions/workflows/update-data.yml/runs?status=success&per_page=1" \
-                   --jq '.workflow_runs[0].updated_at // empty' 2>/dev/null || echo "")
+          # The newest runs, picked in jq: GitHub's own "?status=success" filter
+          # answers from an index that can lag by an hour or more, which made
+          # this step fail on 2 Dec while every update was succeeding.
+          LAST=$(gh api "repos/$REPO/actions/workflows/update-data.yml/runs?per_page=30" \
+                   --jq '[.workflow_runs[] | select(.conclusion == "success") | .updated_at] | max // empty' 2>/dev/null || echo "")
           if [ -z "$LAST" ]; then echo "::warning::could not read the last successful update"; exit 0; fi
           AGE=$(( $(date -u +%s) - $(date -u -d "$LAST" +%s) ))
           echo "last successful update finished $LAST (${AGE}s ago)"
