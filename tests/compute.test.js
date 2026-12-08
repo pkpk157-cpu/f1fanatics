@@ -171,6 +171,34 @@ test("hand-entered rounds fill a late joiner's gap only when they add up", () =>
   });
   test("No Negative: the score only fits with the negatives wiped", () => { assert.strictEqual(m.chips["No Negative"], 4); assert.deepStrictEqual(m.boost[4], { id: "D1", x: 2 }); });
   test("chips that leave no trace are never claimed", () => { assert.strictEqual(m.chips.Autopilot, undefined); assert.strictEqual(m.chips["Final Fix"], undefined); });
+
+  // 2026's real patterns: a Limitless team kept only partly afterwards, a Final
+  // Fix round listing eight picks, and a Limitless played in the last round
+  const pr = {}; [1, 2, 3, 4].forEach((r) => { pr[r] = { D1: 20, D2: 15, D3: 10, D4: 8, D5: 7, D6: 30, D7: 30, D8: 30, C1: 25, C2: 15, C3: 35 }; });
+  const tA = ["D2", "D3", "D4", "D5", "D1", "C1", "C2"];            // 100
+  const tL = ["D6", "D7", "D8", "D1", "D2", "C3", "C1"];            // 180: no budget reaches that
+  const tAfter = ["D2", "D3", "D4", "D5", "D1", "C1", "C3"];        // the old team back, one change made
+  const tFF = tAfter.concat(["D6"]);                                 // Final Fix: eight listed
+  const flat = { D1: 1, D2: 1, D3: 1, D4: 1, D5: 1, D6: 1, D7: 1, D8: 1, C1: 1, C2: 1, C3: 1 };
+  const mk = (teams) => {
+    const rr = {}; teams.forEach((t, i) => { rr[i + 1] = { pts: 50, rank: 1, team: t }; });
+    return F1F.build({ roundsPlayed: teams.length, schedule: [], assets: A, prices: pr, assetPoints: { 1: flat, 2: flat, 3: flat, 4: flat },
+      managers: [{ id: "y", name: "Y", team: "T", rank: 1, total: 50 * teams.length, picks: teams[teams.length - 1], rounds: rr }] }).managers[0];
+  };
+  const y = mk([tA, tL, tAfter, tFF]);
+  test("Limitless: a team worth far more than any budget, even when the old team isn't exactly restored", () => {
+    assert.strictEqual(y.chips.Limitless, 2); assert.strictEqual(y.chips.Wildcard, undefined);
+  });
+  test("Final Fix: the round F1 lists eight picks; valued on the seven, no boost read from it", () => {
+    assert.strictEqual(y.chips["Final Fix"], 4); assert.strictEqual(y.teamValue[4], 120); assert.strictEqual(y.boost[4], undefined);
+  });
+  test("transfers: the team handed back after Limitless isn't counted as the manager's", () => {
+    assert.strictEqual(y.transfers[3], 1);
+  });
+  const z = mk([tA, tA, tA, tL]);
+  test("Limitless in the last round: the team's worth is the one F1 hands back", () => {
+    assert.strictEqual(z.chips.Limitless, 4); assert.strictEqual(z.currentValue, 100);
+  });
 })();
 
 console.log(n + " tests passed");

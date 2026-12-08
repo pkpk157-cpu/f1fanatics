@@ -250,33 +250,44 @@
       m.worstRank = ranks.length ? Math.max.apply(null, ranks) : null;
       m.roundsLeading = rounds.filter(function (r) { return m.rankAt[r] === 1; }).length;
 
-      // team value: the seven picks at that round's prices
+      // team value: the seven picks at that round's prices. In a Final Fix round
+      // F1's feed lists eight (the driver swapped in after qualifying is added at
+      // the end), so the value is of the seven the team was locked with
       played.forEach(function (r) {
         var pr = data.prices && data.prices[r];
-        var t = m.team_[r];
+        var t = core(m.team_[r]);
         if (pr && t && t.length && t.every(function (id) { return pr[id] != null; }))
           m.teamValue[r] = round1(sum(t.map(function (id) { return pr[id]; })));
         else m.teamValue[r] = null;
       });
+      worked(m);
+      var L = m.chips.Limitless;
+
+      // what the team is worth now. A Limitless team is a one-round loan: the
+      // team F1 gives back afterwards is the one before it, so that is the one
+      // valued when the latest round was a Limitless one
       var lp = latestPriceRound != null ? data.prices[latestPriceRound] : null;
-      m.currentValue = lp && m.picks.length && m.picks.every(function (id) { return lp[id] != null; })
-        ? round1(sum(m.picks.map(function (id) { return lp[id]; }))) : null;
+      var now = core(L && L === N && m.team_[L - 1] ? m.team_[L - 1] : m.picks);
+      m.currentValue = lp && now.length && now.every(function (id) { return lp[id] != null; })
+        ? round1(sum(now.map(function (id) { return lp[id]; }))) : null;
       var firstVal = null;
       played.forEach(function (r) { if (firstVal == null && m.teamValue[r] != null) firstVal = m.teamValue[r]; });
       m.valueGain = m.currentValue != null && firstVal != null ? round1(m.currentValue - firstVal) : null;
 
-      // transfers: picks changed from one round to the next
+      // transfers: picks changed from one round to the next. The team F1 hands
+      // back after a Limitless round is not the manager's doing, so the round
+      // after one is counted from the team before it
       var tot = 0, prevTeam = null;
       rounds.forEach(function (r) {
-        var t = m.team_[r];
-        if (!t) { m.transfers[r] = null; prevTeam = null; return; }
+        var t = core(m.team_[r]);
+        if (!t.length) { m.transfers[r] = null; prevTeam = null; return; }
+        if (L && r === L + 1 && m.team_[L - 1]) prevTeam = core(m.team_[L - 1]);
         if (!prevTeam) { m.transfers[r] = null; prevTeam = t; return; }
         var ps = new Set(prevTeam);
         var n = t.filter(function (id) { return !ps.has(id); }).length;
         m.transfers[r] = n; tot += n; prevTeam = t;
       });
       m.totalTransfers = tot;
-      worked(m);
 
     });
 
@@ -285,9 +296,12 @@
     // minus 10 per extra transfer. Only answers the numbers allow in exactly one way are kept:
     //   boost[r]  {id, x: 2 | 3}  when exactly one driver explains the score
     //   chips     {name: round}   x3 Boost (a single 3x fit), No Negative (fits only once the
-    //             negatives are wiped), Limitless (3+ changes, then the old team comes back),
+    //             negatives are wiped), Limitless (3+ changes, then the old team comes back, or a team worth 40m+ more than any before),
     //             Wildcard (4+ changes, no penalty, not reverted); a chip seen in more than one
-    //             round is dropped. Autopilot and Final Fix leave no trace in the numbers.
+    //             round is dropped. Final Fix: F1 lists eight picks that round.
+    //             Autopilot leaves no trace in the numbers.
+    // the seven a team was locked with (Final Fix rounds list an eighth, appended)
+    function core(t) { return t ? (t.length > 7 ? t.slice(0, 7) : t) : []; }
     function worked(m) {
       var ap = data.assetPoints || {}, seen = {};
       m.boost = {};
@@ -296,10 +310,14 @@
       rounds.forEach(function (r) {
         var t = m.team_[r], P = ap[r];
         if (!t || !t.length || !P || m.pts[r] == null) return;
+        // Final Fix: the feed lists the team with the swapped-in driver added.
+        // Which of the two scored which session isn't public, so nothing else is
+        // read from the points of that round
+        if (t.length > 7) { add("Final Fix", r); return; }
         var pts = function (id) { return Number(P[id]) || 0; };
         var drv = t.filter(function (id) { return assets[id] && assets[id].type === "D"; });
         var diff = m.pts[r] - t.reduce(function (s, id) { return s + pts(id); }, 0);
-        var prev = m.team_[r - 1], next = m.team_[r + 1];
+        var prev = m.team_[r - 1] && core(m.team_[r - 1]), next = m.team_[r + 1] && core(m.team_[r + 1]);
         var changed = prev ? t.filter(function (id) { return prev.indexOf(id) < 0; }).length : 0;
         // the penalty the changes allow: 2 free transfers a race (3 with one carried over), -10 each beyond;
         // none at all if a Wildcard or Limitless made them free
@@ -307,12 +325,19 @@
         var fits = [];
         drv.forEach(function (id) { for (var k = 1; k <= 2; k++) for (var p = 0; p <= 4; p++) if (pOK(p) && k * pts(id) - 10 * p === diff) fits.push({ id: id, k: k, p: p }); });
         var reverted = !!(prev && next && same(next, prev));
+        // Limitless: the old team comes back afterwards, or the team is worth far
+        // more than any budget could reach (Limitless teams run 80m+ over; a
+        // budget only grows a few million a round)
+        var top = 0;
+        rounds.forEach(function (q) { if (q < r && m.teamValue[q] != null) top = Math.max(top, m.teamValue[q]); });
+        var over = m.teamValue[r] != null && top > 0 && m.teamValue[r] - top > 40;
+        var limitless = !!(prev && ((changed >= 3 && reverted) || over));
+        if (limitless) add("Limitless", r);
         if (fits.length === 1) {
           m.boost[r] = { id: fits[0].id, x: fits[0].k + 1 };
           if (fits[0].k === 2) add("x3 Boost", r);
-          if (changed >= 4 && fits[0].p === 0 && !reverted) add("Wildcard", r);
+          if (changed >= 4 && fits[0].p === 0 && !reverted && !limitless) add("Wildcard", r);
         }
-        if (prev && changed >= 3 && reverted) add("Limitless", r);
         if (!fits.length) {
           var neg = t.reduce(function (s, id) { return s + Math.max(0, -pts(id)); }, 0), nn = [];
           if (neg > 0) drv.forEach(function (id) { var q = Math.max(0, pts(id)); for (var k = 1; k <= 2; k++) for (var p = 0; p <= 4; p++) if (pOK(p) && k * q - 10 * p + neg === diff) nn.push(id); });
