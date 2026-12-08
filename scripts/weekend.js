@@ -150,11 +150,18 @@ async function buildWeekend({ get, BASE, schedule, N, assets, live, now = Date.n
   // round final: every scored session must also be over, by an hour
   const lastScored = scored.length ? Math.max(...scored.map((x) => Date.parse(x.end) || Date.parse(x.start))) : Infinity;
   const final = W <= N && now >= lastScored + 60 * MIN;
-  // and the per-player feed must hold every one of those sessions before its
-  // numbers are kept as final and no longer read
+  // and the per-player feed must hold every one of those sessions, each one
+  // settled, before its numbers are kept as final and no longer read. F1 marks
+  // a session's points 4 once they are final; until then (5, provisional) they
+  // can still move a lot: Abu Dhabi 2026's race was read at 5 on race night and
+  // F1's final figures came later, Mercedes 22 -> 44
+  const SETTLED = 4;
   const complete = (p) => {
     const vals = Object.values(p || {}), need = Math.max(1, Math.floor(Object.keys(assets).length / 2));
-    return scored.every((x) => vals.filter((v) => v && v[x.code]).length >= need);
+    return scored.every((x) => {
+      const got = vals.map((v) => v && v[x.code]).filter(Boolean);
+      return got.length >= need && got.every((e) => e.st === SETTLED);
+    });
   };
   let pts = prev ? prev.pts || {} : {};
   let ptsFinal = !!(prev && prev.ptsFinal && final && complete(pts));

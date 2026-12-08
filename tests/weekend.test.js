@@ -83,5 +83,16 @@ t("a constructor is never 'not classified' (its feed says so when one of its car
   const fixed = await run(async () => feed, { weekend: { round: 19, final: true, ptsFinal: true, pts: qOnly, sessions: [] } });
   assert.strictEqual(fixed.pts[1].R.p, 13); assert.strictEqual(fixed.ptsFinal, true);
   n++; console.log("ok - once the race is in the feed, its points arrive and the round is final");
+
+  // Abu Dhabi 2026: the race read at MatchStatus 5 (provisional) on race night
+  const prov = { 1: { Q: { p: 5, pos: 6, st: 4 }, R: { p: 14, pos: 3, st: 5 } }, 2: { Q: { p: 9, pos: null, st: 4 }, R: { p: 22, pos: null, st: 5 } } };
+  const provFeed = async () => ({ Value: { MatchWiseStats: [{ GamedayId: 19, RaceDayWise: [feed.Value.MatchWiseStats[0].RaceDayWise[0],
+    Object.assign({}, feed.Value.MatchWiseStats[0].RaceDayWise[1], { MatchStatus: "5" })] }] } });
+  const night = await run(provFeed, { weekend: { round: 19, pts: qOnly, sessions: [] } });
+  assert.strictEqual(night.pts[1].R.st, 5); assert.strictEqual(night.ptsFinal, false);
+  n++; console.log("ok - provisional race points (F1 status 5) are shown but not kept as final");
+  const later = await run(async () => feed, { weekend: { round: 19, final: true, ptsFinal: true, pts: prov, sessions: [] } });
+  assert.strictEqual(later.pts[1].R.p, 13); assert.strictEqual(later.ptsFinal, true);
+  n++; console.log("ok - a round locked on provisional points is read again and takes F1's final figures");
   console.log(n + " tests passed");
 })().catch((e) => { console.error(e); process.exit(1); });

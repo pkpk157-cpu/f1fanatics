@@ -249,8 +249,11 @@
     var gl = document.querySelector("#tabs .gp-l"), gw = gpRound();
     if (gl && gw) { var gs = (d.schedule || []).find(function (x) { return x.round === gw; }); gl.textContent = gs ? abbr(gs.short || gs.name) : "GP"; }
     $("leagueName").textContent = (d.league && d.league.name) || CONFIG.leagueName;
-    $("subline").textContent = d.league.season + " · Round " + M.N + " of " + (M.N + M.remaining) +
-      " · updated " + ago(d.generatedAt);
+    // once every round is scored and F1 has settled the last one, nothing more
+    // is coming: "updated 3 days ago" would read as stale when it is just final
+    var wk = d.weekend, done = !M.remaining && M.N > 0 && (!wk || wk.round !== M.N || wk.ptsFinal);
+    $("subline").textContent = done ? d.league.season + " · Season complete · all " + M.N + " rounds final"
+      : d.league.season + " · Round " + M.N + " of " + (M.N + M.remaining) + " · updated " + ago(d.generatedAt);
     document.querySelectorAll("#tabs a").forEach(function (a) {
       var on = a.dataset.tab === S.tab;
       a.setAttribute("href", "#" + a.dataset.tab + (S.sub[a.dataset.tab] ? "/" + S.sub[a.dataset.tab] : ""));
